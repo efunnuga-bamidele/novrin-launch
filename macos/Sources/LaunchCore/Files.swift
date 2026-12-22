@@ -1,8 +1,16 @@
 import CoreServices
 import Foundation
 
+/// One search at a time: macOS cannot stop one halfway, and a slow typist would pile them up.
+private actor FileFinder {
+    static let shared = FileFinder()
+    func find(_ text: String) -> [Row] { Task.isCancelled ? [] : Files.find(text) }
+}
+
 /// Finds files by name with the index macOS already keeps. Nothing is read but names, places and dates.
 public enum Files {
+    @Sendable public static func search(_ text: String) async -> [Row] { await FileFinder.shared.find(text) }
+
     public static func find(_ text: String, limit: Int = 6) -> [Row] {
         let query = SearchName(text)
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init).filter { !$0.isEmpty }
@@ -21,7 +29,7 @@ public enum Files {
     private static func search(_ condition: String, _ query: SearchName) -> [Hit] {
         guard let q = MDQueryCreate(nil, condition as CFString, nil, nil) else { return [] }
         MDQuerySetSearchScope(q, [NSHomeDirectory()] as CFArray, 0)
-        MDQuerySetMaxCount(q, 400)
+        MDQuerySetMaxCount(q, 6000)         // many of the hits are in folders left out below
         guard MDQueryExecute(q, CFOptionFlags(kMDQuerySynchronous.rawValue)) else { return [] }
         return (0..<MDQueryGetResultCount(q)).compactMap { i in
             guard let raw = MDQueryGetResultAtIndex(q, i) else { return nil }

@@ -98,17 +98,27 @@ public enum WebAddress {
         let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         guard let encoded = words.addingPercentEncoding(withAllowedCharacters: safe) else { return nil }
         var text = address.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: QuickAction.placeholder, with: encoded)
-        if !text.contains(":") || text.firstMatch(of: /^[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:\d+)?(\/|$)/) != nil { text = "https://" + text }
+        let bare = !text.contains(":") || text.firstMatch(of: /^[A-Za-z0-9.-]+\.[A-Za-z]{2,}(:\d+)?(\/|$)/) != nil
+        if bare { text = "https://" + text }
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased() else { return nil }
-        if scheme == "http" || scheme == "https" { return (url.host() ?? "").contains(".") || url.host() == "localhost" ? url : nil }
+        if scheme == "http" || scheme == "https" { 
+            // A name on the home network, http://nas, has no dot, but it must be typed with its http://
+            guard let host = url.host(), !host.isEmpty, !bare || host.contains(".") else { return nil }
+            return url
+        }
         return ["file", "javascript", "data"].contains(scheme) ? nil : url          // an app's own links, such as spotify:
     }
+
+    private static let fileEndings: Set<String> = ["pdf", "txt", "md", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "rtf", "pages", "numbers", "key", "jpg", "jpeg", "png", "gif", "heic", "webp", "svg",
+                                                   "mov", "mp", "mkv", "avi", "wav", "zip", "rar", "dmg", "pkg", "app", "py", "sh", "js", "ts", "json", "html", "css", "xml", "yml", "yaml", "swift", "java", "rs", "log", "epub"]
 
     /// The address when the text is one: with http(s), or like "novrin.org/apps".
     static func typed(_ text: String) -> (url: URL, certain: Bool)? {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.contains(where: \.isWhitespace) else { return nil }
         let certain = t.lowercased().hasPrefix("http://") || t.lowercased().hasPrefix("https://") || t.lowercased().hasPrefix("www.")
+        // A file's name, more likely than a website's
+        if !certain, !t.contains("/"), let end = t.split(separator: ".").last, fileEndings.contains(end.lowercased()) { return nil }
         guard certain || t.wholeMatch(of: /[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(:\d+)?(\/.*)?/) != nil, let url = fill(t, with: "") else { return nil }
         return (url, certain)
     }

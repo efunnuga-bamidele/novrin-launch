@@ -41,7 +41,7 @@ import SwiftUI
         case (36, .command), (76, .command): model.openSelected(inFinder: true)
         case (_, .command):
             guard let n = event.digit else { return false }
-            if model.rows.indices.contains(n - 1) { model.choose(model.rows[n - 1]) }
+            model.pick(n - 1)
         default: return false
         }
         return true

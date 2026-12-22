@@ -18,15 +18,20 @@ import Observation
     @ObservationIgnored private var moved = false
     @ObservationIgnored private var searching: Task<Void, Never>?
     @ObservationIgnored private var lookingForFiles = false
-    /// ↩ came before the files did, with only a web search to choose.
-    @ObservationIgnored private var openWhenFound = false
+    /// ↩ or ⌘↩ came before the files did, with only something on the web to choose.
+    @ObservationIgnored private var waiting: Waiting?
+    private enum Waiting { case open, showInFinder }
+    /// Tells a search from the ones before it, also when the text is the same again.
+    @ObservationIgnored private var search = 0
+    /// What was on screen just before files were added, for keys pressed at that moment.
+    @ObservationIgnored private var before: (rows: [Row], until: Date)?
     @ObservationIgnored private let findFiles: @Sendable (String) async -> [Row]
     @ObservationIgnored private let calculator: Calculator
     @ObservationIgnored private let units: Units
     @ObservationIgnored private let patience: Duration
 
     public init(store: LaunchStore, locale: Locale = .current, patience: Duration = .milliseconds(900),
-                findFiles: @escaping @Sendable (String) async -> [Row] = { text in await Task.detached(priority: .userInitiated) { Files.find(text) }.value }) {
+                findFiles: @escaping @Sendable (String) async -> [Row] = Files.search) {
         self.store = store
         self.findFiles = findFiles
         self.patience = patience
@@ -53,7 +58,7 @@ import Observation
     public func move(_ by: Int) {
         guard !rows.isEmpty else { return }
         moved = true
-        openWhenFound = false
+        waiting = nil
         selection = min(max(selection + by, 0), rows.count - 1)
     }
 
@@ -61,12 +66,18 @@ import Observation
     public func openSelected(inFinder: Bool = false) {
         guard let row = selected else { return }
         // Someone who types a file's name and ↩ in one go wants the file, not a web search for it
-        if lookingForFiles, !moved, row.id == "web" { openWhenFound = true; return }
+        if lookingForFiles, !moved, row.id == "web" || row.id == "address" && WebAddress.typed(query)?.certain != true { waiting = inFinder ? .showInFinder : .open; return }
         choose(row, inFinder: inFinder)
     }
 
+    /// ⌘1 to ⌘9. Files that arrived a moment ago may have moved the row the user was looking at.
+    public func pick(_ place: Int) {
+        let seen = before.flatMap { store.now() < $0.until ? $0.rows : nil } ?? rows
+        if seen.indices.contains(place) { choose(seen[place]) }
+    }
+
     public func choose(_ row: Row, inFinder: Bool = false) {
-        openWhenFound = false
+        waiting = nil
         if inFinder, row.file == nil { return }
         if case .fill(let text) = row.target { query = text; return }
         if ["item:", "settings:", "system:", "action:"].contains(where: row.id.hasPrefix) { store.record(row.id, query: typedKeyword ?? query) }
@@ -86,41 +97,50 @@ import Observation
         message = nil
         moved = false
         files = []
+        before = nil
         stopSearch()
         let text = query.trimmingCharacters(in: .whitespaces)
-        if store.settings.findFiles, SearchName(text).joined.count >= 2, answer(text) == nil, action(in: query) == nil { startSearch(text) }
+        if store.settings.findFiles, SearchName(text).joined.count >= 2, action(in: query) == nil { startSearch(text) }
         refresh()
     }
 
     private func startSearch(_ text: String) {
         lookingForFiles = true
+        let mine = search
         let find = findFiles, patience = patience
         searching = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(60))          // not for every letter of a fast typist
             guard !Task.isCancelled else { return }
             let late = Task { [weak self] in
                 try? await Task.sleep(for: patience)
-                if !Task.isCancelled { self?.found(nil, for: text) }
+                self?.found(nil, search: mine)
             }
             let rows = await find(text)
             late.cancel()
-            if !Task.isCancelled { self?.found(rows, for: text) }
+            self?.found(rows, search: mine)
         }
     }
 
     private func stopSearch() {
         searching?.cancel()
         searching = nil
+        search += 1
         lookingForFiles = false
-        openWhenFound = false
+        waiting = nil
     }
 
     /// Nil when the search is taking too long; the files may still follow.
-    private func found(_ rows: [Row]?, for text: String) {
-        guard text == query.trimmingCharacters(in: .whitespaces) else { return }
+    private func found(_ found: [Row]?, search: Int) {
+        guard search == self.search else { return }
         lookingForFiles = false
-        if let rows { files = rows; refresh() }
-        if openWhenFound { openWhenFound = false; openSelected() }
+        if let found, !found.isEmpty {
+            before = (rows, store.now().addingTimeInterval(0.4))
+            files = found
+            refresh()
+        }
+        guard let wanted = waiting else { return }
+        waiting = nil
+        openSelected(inFinder: wanted == .showInFinder)
     }
 
     // MARK: The list
@@ -155,11 +175,11 @@ import Observation
 
     private func answer(_ text: String) -> Row? {
         if let a = units.answer(text) {
-            return Row(id: "answer", title: calculator.format(a.value, grouped: true) + " " + a.unit, detail: a.asked + " · ↩ copies the number", picture: .symbol("arrow.left.arrow.right"),
-                       target: .copy(calculator.format(a.value, grouped: false)))
+            return Row(id: "answer", title: calculator.show(a.value) + " " + a.unit, detail: a.asked + " · ↩ copies the number", picture: .symbol("arrow.left.arrow.right"),
+                       target: .copy(calculator.copy(a.value)))
         }
         guard let v = calculator.answer(text) else { return nil }
-        return Row(id: "answer", title: calculator.format(v, grouped: true), detail: text + " · ↩ copies the answer", picture: .symbol("equal"), target: .copy(calculator.format(v, grouped: false)))
+        return Row(id: "answer", title: calculator.show(v), detail: text + " · ↩ copies the answer", picture: .symbol("equal"), target: .copy(calculator.copy(v)))
     }
 
     /// The quick action whose keyword starts the text, and the words after it.

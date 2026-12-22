@@ -35,15 +35,17 @@ import Observation
                 if file.name == settingsFile.name { isNew = true }
                 return first
             case .damaged(let kept):
-                problem = "The \(what) could not be read, so Launch started again without them. The old file is kept as “\(kept.lastPathComponent)”."
+                report("The \(what) could not be read, so Launch started again without them. The old file is kept as “\(kept.lastPathComponent)”.")
                 return first
             }
         } catch {
             locked.insert(file.name)
-            problem = "The \(what) could not be opened. Changes to them will not be saved. \(error.localizedDescription)"
+            report("The \(what) could not be opened. Changes to them will not be saved. \(error.localizedDescription)")
             return first
         }
     }
+
+    private func report(_ text: String) { problem = [problem, text].compactMap { $0 }.joined(separator: "\n") }
 
     private func save<T>(_ value: T, _ file: JSONStore<T>) {
         guard !locked.contains(file.name) else { return }
@@ -92,5 +94,10 @@ import Observation
     public func forgetAll() {
         usage = Usage()
         save(usage, usageFile)
+        // Damaged copies set aside earlier hold the same record
+        let folder = usageFile.folder.url
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where name.hasPrefix(usageFile.name + ".damaged-") {
+            do { try FileManager.default.removeItem(at: folder.appendingPathComponent(name)) } catch { report("“\(name)” could not be deleted. \(error.localizedDescription)") }
+        }
     }
 }

@@ -3,7 +3,7 @@
 Open apps, files, settings and quick actions on the Mac from one search box. macOS 14 or later. Press ⌥Space in any app; if another app has that shortcut, Launch picks a free one and shows it.
 
 - **Opens** apps, System Settings pages, and files and folders in your home folder. ⌘↩ shows a file in Finder.
-- **Works out** sums (`15% of 80`, `2^10`) and units (`5 ft 6 in to cm`, `72 f to c`). ↩ copies the answer.
+- **Works out** sums (`15% of 80`, `2^10`) and units (`5 ft 6 in to cm`, `72 f to c`). ↩ copies the answer. An answer is exact, or marked “≈” when it had to be rounded. Pints, gallons, cups and spoons are US ones unless you write `uk pint` or `uk gallon`.
 - **Quick actions**: your own keyword for a web address, a file or an Apple Shortcut. `yt lofi` searches YouTube.
 - **Learns** what you open often and puts it first.
 

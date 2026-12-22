@@ -60,6 +60,8 @@ private func score(_ q: String, _ name: String) -> Double { Match.score(SearchNa
         #expect(WebAddress.fill("spotify:search:{query}", with: "a")?.absoluteString == "spotify:search:a")
         for bad in ["", "hello", "javascript:alert(1)", "file:///etc/hosts", "https://"] { #expect(WebAddress.fill(bad, with: "") == nil, "\(bad)") }
         #expect(WebAddress.typed("novrin.org")?.certain == false && WebAddress.typed("https://novrin.org")?.certain == true)
+        #expect(WebAddress.typed("http://nas/private?token=abc")?.certain == true && WebAddress.typed("http://[::1]:3000/")?.certain == true)
+        for file in ["report.pdf", "readme.md", "main.py", "notes.TXT"] { #expect(WebAddress.typed(file) == nil, "\(file)") }
         #expect(WebAddress.typed("hello") == nil && WebAddress.typed("e.g. this") == nil && WebAddress.typed("3.14") == nil)
     }
     @Test func problems() {
@@ -167,6 +169,67 @@ private func score(_ q: String, _ name: String) -> Double { Match.score(SearchNa
         #expect(rig.done.map(\.0) == [Self.report])
     }
 
+    @Test func commandReturnRemembersToShowInFinder() async {
+        let rig = Rig(); defer { rig.remove() }
+        let model = rig.make { _ in [Self.report] }
+        model.query = "report"
+        model.openSelected(inFinder: true)
+        await rig.until { !rig.done.isEmpty }
+        #expect(rig.done.map(\.0) == [Self.report] && rig.done.first?.1 == true)
+        let empty = rig.make { _ in [] }
+        empty.query = "report"
+        empty.openSelected(inFinder: true)
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(rig.done.count == 1)                   // nothing found: the words do not go to the web
+    }
+
+    @Test func returnOnAGuessedAddressWaitsToo() async {
+        let rig = Rig(); defer { rig.remove() }
+        let file = Entry.file(URL(fileURLWithPath: "/Users/a/plan.final"))
+        let model = rig.make { _ in [file] }
+        model.query = "plan.final"
+        #expect(model.selected?.id == "address")
+        model.openSelected()
+        await rig.until { !rig.done.isEmpty }
+        #expect(rig.done.map(\.0) == [file])
+        model.query = "https://plan.final"
+        model.openSelected()
+        #expect(rig.done.last?.0.id == "address")      // no doubt, no waiting
+    }
+
+    @Test func numbersPickWhatWasOnScreen() async {
+        let rig = Rig(); defer { rig.remove() }
+        let model = rig.make { _ in [Self.report] }
+        model.query = "safari"
+        #expect(model.rows.map(\.id).last == "web" && model.rows.count == 2)
+        await rig.until { model.rows.count == 3 }
+        model.pick(1)
+        #expect(rig.done.last?.0.id == "web")
+        rig.time += 1
+        model.pick(1)
+        #expect(rig.done.last?.0 == Self.report)
+    }
+
+    @Test func anOldTimerDoesNotCount() async {
+        let rig = Rig(); defer { rig.remove() }
+        let model = rig.make(patience: .milliseconds(300)) { _ in try? await Task.sleep(for: .milliseconds(200)); return Task.isCancelled ? [] : [Self.report] }
+        model.query = "report"
+        try? await Task.sleep(for: .milliseconds(200))
+        model.query = "repor"
+        model.query = "report"
+        model.openSelected()                           // the first search's time runs out before this one is done
+        await rig.until { !rig.done.isEmpty }
+        #expect(rig.done.map(\.0) == [Self.report])
+    }
+
+    @Test func aSumStillFindsFiles() async {
+        let rig = Rig(); defer { rig.remove() }
+        let model = rig.make { _ in [Self.report] }
+        model.query = "12/25"
+        await rig.until { model.rows.contains(Self.report) }
+        #expect(model.rows.map(\.id) == ["answer", Self.report.id, "web"])
+    }
+
     @Test func returnDoesNotWaitForEver() async {
         let rig = Rig(); defer { rig.remove() }
         let model = rig.make(patience: .milliseconds(30)) { _ in try? await Task.sleep(for: .seconds(1)); return [] }
@@ -222,6 +285,13 @@ private func score(_ q: String, _ name: String) -> Double { Match.score(SearchNa
         #expect(rig.store.settings.findFiles == false && rig.store.settings.engine == .duckDuckGo && rig.store.settings.learn)
         let names = try FileManager.default.contentsOfDirectory(atPath: rig.folder.url.path)
         #expect(names.contains { $0.hasPrefix("actions.json.damaged-") })
+        try rig.folder.write(Data("{nonsense".utf8), to: "actions.json")
+        try rig.folder.write(Data("{nonsense".utf8), to: "usage.json")
+        let again = rig.reopen()
+        #expect(again.problem?.contains("quick actions") == true && again.problem?.contains("what you open") == true)
+        again.forgetAll()
+        let left = try FileManager.default.contentsOfDirectory(atPath: rig.folder.url.path)
+        #expect(!left.contains { $0.hasPrefix("usage.json.damaged-") } && left.contains { $0.hasPrefix("actions.json.damaged-") })
     }
     @Test func knowsAFirstStart() {
         let rig = Rig(); defer { rig.remove() }
