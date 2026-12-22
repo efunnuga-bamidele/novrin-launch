@@ -226,8 +226,8 @@ private func score(_ q: String, _ name: String) -> Double { Match.score(SearchNa
     @Test func knowsAFirstStart() {
         let rig = Rig(); defer { rig.remove() }
         #expect(rig.store.isNew)
-        rig.store.update { $0.shortcut = LaunchSettings.shortcuts[1] }
-        #expect(!rig.store.isNew && !rig.reopen().isNew && rig.reopen().settings.shortcut == LaunchSettings.shortcuts[1])
+        rig.store.update { $0.shortcut = LaunchSettings.shortcuts[0] }
+        #expect(!rig.store.isNew && !rig.reopen().isNew && rig.reopen().settings.shortcut == LaunchSettings.shortcuts[0])
     }
     @Test func useIsLimited() {
         var u = Usage()

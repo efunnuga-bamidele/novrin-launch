@@ -53,7 +53,7 @@ import Observation
     public func update(_ change: (inout LaunchSettings) -> Void) {
         var new = settings
         change(&new)
-        guard new != settings else { return }
+        guard new != settings || isNew else { return }          // the first choice is kept even when it is the usual one
         settings = new
         isNew = false
         save(new, settingsFile)
