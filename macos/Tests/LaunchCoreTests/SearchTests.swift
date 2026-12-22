@@ -59,9 +59,11 @@ private func score(_ q: String, _ name: String) -> Double { Match.score(SearchNa
         #expect(WebAddress.fill("novrin.org/apps", with: "")?.absoluteString == "https://novrin.org/apps")
         #expect(WebAddress.fill("spotify:search:{query}", with: "a")?.absoluteString == "spotify:search:a")
         for bad in ["", "hello", "javascript:alert(1)", "file:///etc/hosts", "https://"] { #expect(WebAddress.fill(bad, with: "") == nil, "\(bad)") }
-        #expect(WebAddress.typed("novrin.org")?.certain == false && WebAddress.typed("https://novrin.org")?.certain == true)
-        #expect(WebAddress.typed("http://nas/private?token=abc")?.certain == true && WebAddress.typed("http://[::1]:3000/")?.certain == true)
-        for file in ["report.pdf", "readme.md", "main.py", "notes.TXT"] { #expect(WebAddress.typed(file) == nil, "\(file)") }
+        #expect(WebAddress.typed("novrin.org")?.certainty == .likely && WebAddress.typed("https://novrin.org")?.certainty == .typedInFull)
+        #expect(WebAddress.typed("http://nas/private?token=abc")?.certainty == .typedInFull && WebAddress.typed("http://[::1]:3000/")?.certainty == .typedInFull)
+        for file in ["report.pdf", "main.go", "notes.TXT", "archive.tar.gz", "photo.psd", "budget.xlsm"] { #expect(WebAddress.typed(file) == nil, "\(file)") }
+        for either in ["readme.md", "bun.sh", "docs.rs"] { #expect(WebAddress.typed(either)?.certainty == .maybeFile, "\(either)") }
+        #expect(WebAddress.typed("linear.app")?.certainty == .likely && WebAddress.typed("bun.sh/docs")?.certainty == .likely)
         #expect(WebAddress.typed("hello") == nil && WebAddress.typed("e.g. this") == nil && WebAddress.typed("3.14") == nil)
     }
     @Test func problems() {
@@ -195,6 +197,15 @@ private func score(_ q: String, _ name: String) -> Double { Match.score(SearchNa
         model.query = "https://plan.final"
         model.openSelected()
         #expect(rig.done.last?.0.id == "address")      // no doubt, no waiting
+    }
+
+    @Test func aMissingReadmeIsNotOpenedAsAWebsite() async {
+        let rig = Rig(); defer { rig.remove() }
+        rig.model.query = "readme.md"
+        #expect(rig.model.rows.map(\.id) == ["web", "address"])
+        rig.model.openSelected()
+        await rig.until { !rig.done.isEmpty }
+        #expect(rig.done.map(\.0.id) == ["web"])
     }
 
     @Test func numbersPickWhatWasOnScreen() async {

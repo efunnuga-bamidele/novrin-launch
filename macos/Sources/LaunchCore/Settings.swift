@@ -109,17 +109,24 @@ public enum WebAddress {
         return ["file", "javascript", "data"].contains(scheme) ? nil : url          // an app's own links, such as spotify:
     }
 
-    private static let fileEndings: Set<String> = ["pdf", "txt", "md", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv", "rtf", "pages", "numbers", "key", "jpg", "jpeg", "png", "gif", "heic", "webp", "svg",
-                                                   "mov", "mp", "mkv", "avi", "wav", "zip", "rar", "dmg", "pkg", "app", "py", "sh", "js", "ts", "json", "html", "css", "xml", "yml", "yaml", "swift", "java", "rs", "log", "epub"]
+    private static let fileEndings = Set("""
+        pdf txt doc docx docm xls xlsx xlsm ppt pptx csv rtf odt ods odp pages numbers key epub tex ics vcf eml jpg jpeg png gif heic webp svg tif tiff bmp psd raw \
+        mkv avi wav flac aac ogg rar tar gz tgz dmg pkg iso bak tmp js ts json html css xml yml yaml toml ini cfg conf log sql db swift java go cpp php rb kt dwg dxf stl step
+        """.split(separator: " ").map(String.init))
+    /// Endings of files and of websites alike: readme.md, bun.sh.
+    private static let eitherEndings: Set<String> = ["md", "py", "sh", "rs", "zip", "mov"]
+
+    enum Certainty { case typedInFull, likely, maybeFile }
 
     /// The address when the text is one: with http(s), or like "novrin.org/apps".
-    static func typed(_ text: String) -> (url: URL, certain: Bool)? {
+    static func typed(_ text: String) -> (url: URL, certainty: Certainty)? {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.contains(where: \.isWhitespace) else { return nil }
         let certain = t.lowercased().hasPrefix("http://") || t.lowercased().hasPrefix("https://") || t.lowercased().hasPrefix("www.")
         // A file's name, more likely than a website's
-        if !certain, !t.contains("/"), let end = t.split(separator: ".").last, fileEndings.contains(end.lowercased()) { return nil }
+        let end = t.contains("/") ? "" : t.split(separator: ".").last?.lowercased() ?? ""
+        if !certain, fileEndings.contains(end) { return nil }
         guard certain || t.wholeMatch(of: /[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(:\d+)?(\/.*)?/) != nil, let url = fill(t, with: "") else { return nil }
-        return (url, certain)
+        return (url, certain ? .typedInFull : eitherEndings.contains(end) ? .maybeFile : .likely)
     }
 }

@@ -25,28 +25,34 @@ public struct Units: Sendable {
     }
 
     private func convert(_ from: String, to: String) -> Answer? {
-        guard let target = Self.unit(to), let (base, kind, asked) = amount(from.trimmingCharacters(in: .whitespaces)), kind == target.kind,
-              let up = Number.multiply(base, target.by), let down = Number.divide(up, target.times), let value = Number.add(down, .negated(target.offset)),
-              value.isExact || value.trusted != nil else { return nil }
-        return Answer(value: value, unit: value == Number(1) ? target.one : target.many, asked: asked)
+        guard let target = Self.unit(to), let from = amount(from.trimmingCharacters(in: .whitespaces)), from.kind == target.kind,
+              // One division, at the end, so that what comes out even is exact
+              let up = Number.multiply(from.times, target.by), let down = Number.multiply(from.by, target.times), let whole = Number.divide(up, down),
+              let value = Number.add(whole, .negated(target.offset)), value.isExact || value.trusted != nil else { return nil }
+        return Answer(value: value, unit: value == Number(1) ? target.one : target.many, asked: from.asked)
     }
 
-    private static func base(_ n: Number, _ u: Unit) -> Number? { Number.add(n, u.offset).flatMap { Number.multiply($0, u.times) }.flatMap { Number.divide($0, u.by) } }
+    /// `times` ÷ `by` is the amount in the base unit. `asked` has the units in full: "1 pint" becomes "1 US pint".
+    private struct Amount { let times, by: Number; let kind, asked: String }
 
-    /// The amount in the base unit, its kind, and what was asked in full words: "1 pint" becomes "1 US pint".
-    private func amount(_ text: String) -> (Number, String, String)? {
+    private func amount(_ text: String) -> Amount? {
         // The longest ending that is a unit, after a number or a sum
         for i in text.indices {
-            if let unit = Self.unit(String(text[i...])), let v = calculator.value(String(text[..<i])), let b = Self.base(v, unit) {
-                return (b, unit.kind, calculator.show(v) + " " + (v == Number(1) ? unit.one : unit.many))
-            }
+            if let unit = Self.unit(String(text[i...])), let v = calculator.value(String(text[..<i])) { return amount(v, unit) }
         }
         // 5 ft 6 in
-        guard let m = text.lowercased().wholeMatch(of: /([\d.,]+) ?([a-z']+) ?([\d.,]+) ?([a-z"]+)/),
+        guard let m = text.wholeMatch(of: /([\d.,]+) ?([A-Za-z']+) ?([\d.,]+) ?([A-Za-z"]+)/),
               let big = Self.unit(String(m.2)), let small = Self.unit(String(m.4)), big.kind == small.kind, big.kind != "temperature",
-              let a = calculator.number(String(m.1)).flatMap({ Self.base($0, big) }), let b = calculator.number(String(m.3)).flatMap({ Self.base($0, small) }),
-              let one = Self.base(Number(1), big), Digits.add(b.value, -one.value).value.negative, let sum = Number.add(a, b) else { return nil }
-        return (sum, big.kind, text)
+              let a = calculator.number(String(m.1)).flatMap({ amount($0, big) }), let b = calculator.number(String(m.3)).flatMap({ amount($0, small) }),
+              let first = Number.multiply(a.times, b.by), let second = Number.multiply(b.times, a.by), let one = Number.multiply(big.times, b.by),
+              Digits.add(second.value, -one.value).value.negative,           // 5 ft 13 in is a slip
+              let sum = Number.add(first, second), let by = Number.multiply(a.by, b.by) else { return nil }
+        return Amount(times: sum, by: by, kind: big.kind, asked: a.asked + " " + b.asked)
+    }
+
+    private func amount(_ n: Number, _ unit: Unit) -> Amount? {
+        guard n.isExact || n.trusted != nil, let times = Number.add(n, unit.offset).flatMap({ Number.multiply($0, unit.times) }) else { return nil }
+        return Amount(times: times, by: unit.by, kind: unit.kind, asked: calculator.show(n) + " " + (n == Number(1) ? unit.one : unit.many))
     }
 
     /// Capitals only matter where they change the meaning: Mb is megabits, Cal is a food calorie.

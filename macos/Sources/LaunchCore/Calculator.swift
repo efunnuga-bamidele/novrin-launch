@@ -164,7 +164,10 @@ public struct Calculator: Sendable {
             case .word(let name):
                 depth += 1
                 defer { depth -= 1 }
+                let bracketed = at < tokens.count && tokens[at] == .op("(")
                 guard depth < 60, let x = primary()?.number else { return nil }
+                // √25% and log 10^2 can be read two ways
+                if !bracketed, at < tokens.count, tokens[at] == .op("^") || tokens[at] == .op("%") { return nil }
                 worked = true
                 let result: Number? = switch name {
                 case "abs": x.value.negative ? .negated(x) : x

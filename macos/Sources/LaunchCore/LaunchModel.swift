@@ -66,7 +66,7 @@ import Observation
     public func openSelected(inFinder: Bool = false) {
         guard let row = selected else { return }
         // Someone who types a file's name and ↩ in one go wants the file, not a web search for it
-        if lookingForFiles, !moved, row.id == "web" || row.id == "address" && WebAddress.typed(query)?.certain != true { waiting = inFinder ? .showInFinder : .open; return }
+        if lookingForFiles, !moved, row.id == "web" || row.id == "address" && WebAddress.typed(query)?.certainty != .typedInFull { waiting = inFinder ? .showInFinder : .open; return }
         choose(row, inFinder: inFinder)
     }
 
@@ -157,14 +157,15 @@ import Observation
         var out: [Row] = []
         if let answer = answer(text) { out.append(answer) }
         let address = WebAddress.typed(text)
-        if let address, address.certain { out.append(Self.page(address.url)) }
+        if let address, address.certainty == .typedInFull { out.append(Self.page(address.url)) }
         if let (action, words) = action(in: query) { out.append(action.row(words: words)) }
         out += matches(text)
         out += files
-        if let address, !address.certain { out.append(Self.page(address.url)) }
+        if let address, address.certainty == .likely { out.append(Self.page(address.url)) }
         if let url = WebAddress.fill(store.settings.engine.address, with: text) {
             out.append(Row(id: "web", title: "Search the web for “\(text)”", detail: store.settings.engine.title, picture: .symbol("magnifyingglass"), target: .web(url)))
         }
+        if let address, address.certainty == .maybeFile { out.append(Self.page(address.url)) }
         var seen = Set<String>()
         return out.filter { seen.insert($0.id).inserted }
     }
